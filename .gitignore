@@ -1,0 +1,21 @@
+# Dữ liệu người dùng và nhật ký (mỗi máy tự sinh khi chạy)
+data/
+
+# Môi trường và bí mật
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Editor / hệ điều hành
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

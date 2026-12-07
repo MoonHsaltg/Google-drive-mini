@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- Khung giao diện chung: TV2. Mỗi thành viên viết JS trong file của mình. -->
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nhóm 1 Drive</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/api.js" defer></script>       <!-- TV1: gọi API, đăng nhập, nhật ký -->
+  <script src="js/browse.js" defer></script>    <!-- TV2: duyệt thư mục -->
+  <script src="js/fileops.js" defer></script>   <!-- TV3: thao tác file -->
+  <script src="js/transfer.js" defer></script>  <!-- TV4: tải lên, tải xuống -->
+</head>
+<body>
+
+<!-- ===== Màn hình đăng nhập (TV1) ===== -->
+<section id="login" class="login hidden">
+  <form id="login-form" class="login-card">
+    <div class="brand big"><span class="logo"></span>Nhóm 1 Drive</div>
+    <p class="muted">Ứng dụng quản trị file trên nền web</p>
+    <label>Tên đăng nhập<input name="username" autocomplete="username" required></label>
+    <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+    <p id="login-error" class="error"></p>
+    <button class="btn primary wide" type="submit">Đăng nhập</button>
+    <p class="muted small">Tài khoản demo: <b>admin / 123</b> (được sửa) · <b>khach / 123</b> (chỉ xem)</p>
+  </form>
+</section>
+
+<!-- ===== Ứng dụng chính ===== -->
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="brand"><span class="logo"></span>Nhóm 1 Drive</div>
+    <form id="search-form" class="search">
+      <input id="search-input" type="search" placeholder="Tìm trong Drive">
+    </form>
+    <div class="user">
+      <span id="user-name"></span>
+      <span id="user-role" class="tag"></span>
+      <button id="logout-btn" class="btn ghost">Đăng xuất</button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div class="new-wrap admin-only">
+      <button id="new-btn" class="btn new">+ Mới</button>
+      <div id="new-menu" class="menu hidden">
+        <button data-new="folder">Thư mục mới</button>
+        <button data-new="upload">Tải file lên</button>
+        <button data-new="upload-folder">Tải thư mục lên</button>
+      </div>
+    </div>
+    <nav class="nav">
+      <button data-view="drive" class="active">Drive của tôi</button>
+      <button data-view="trash">Thùng rác</button>
+      <button data-view="logs" class="admin-only">Nhật ký hoạt động</button>
+    </nav>
+    <div class="tree-title">Thư mục</div>
+    <div id="tree" class="tree"></div>
+    <div id="usage" class="usage"></div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="pathbar">
+      <nav id="breadcrumb" class="breadcrumb"></nav>
+      <div class="view-tools">
+        <button id="refresh-btn" class="btn ghost" title="Tải lại">Tải lại</button>
+        <button id="info-btn" class="btn ghost" title="Thông tin">Chi tiết</button>
+      </div>
+    </div>
+    <div id="toolbar" class="toolbar"></div>
+    <div class="content">
+      <div id="list" class="list"></div>
+      <aside id="detail" class="detail hidden"></aside>
+    </div>
+  </main>
+</div>
+
+<!-- Hộp thoại dùng chung (nhập tên, xác nhận, chọn thư mục) -->
+<div id="modal" class="overlay hidden"><div class="modal" id="modal-box"></div></div>
+<!-- Xem trước file -->
+<div id="preview" class="overlay dark hidden"><div class="preview-box" id="preview-box"></div></div>
+<!-- Menu chuột phải -->
+<div id="ctx" class="menu ctx hidden"></div>
+<!-- Thả file vào để tải lên -->
+<div id="drop" class="drop hidden"><div>Thả file vào đây để tải lên</div></div>
+<!-- Tiến trình tải lên -->
+<div id="uploads" class="uploads hidden"></div>
+<div id="toast" class="toast"></div>
+<input id="file-input" type="file" multiple hidden>
+<input id="folder-input" type="file" webkitdirectory multiple hidden>
+</body>
+</html>
