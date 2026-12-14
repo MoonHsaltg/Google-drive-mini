@@ -1,0 +1,20 @@
+{
+  "admin": {
+    "role": "admin",
+    "salt": "8c44a4fce557980059d06e2aeb4d8f82",
+    "iterations": 600000,
+    "password_hash": "52dfc9db45d3d2359e83b7d211b93bae60bf78f5ee4ebcefc53e925c63139302"
+  },
+  "admin2": {
+    "role": "admin",
+    "salt": "4858f081fdff64f5320894c3ce0da62c",
+    "iterations": 600000,
+    "password_hash": "e0bab1521c59e6c620b4f27667f8ef19d7a3dbba3791f201f1b378ca84f3f1ef"
+  },
+  "khach": {
+    "role": "viewer",
+    "salt": "1e58a6b9264526a8892aa2f65f8ce63a",
+    "iterations": 600000,
+    "password_hash": "647be13296b8961ca4e48742a6b53c430bcbea44b8e097a08dbac46bf1e85b43"
+  }
+}

@@ -1,15 +1,19 @@
-# Phụ trách: TV1 (nền tảng và bảo mật)
-# Cấu hình chung của cả server. Giữ nguyên kiểu viết của khung PiCan:
-# đọc từ file .env, nếu không có thì dùng giá trị mặc định bên dưới.
-import hashlib
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
+from pydantic import BaseModel, Field, TypeAdapter
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def hash_password(password: str) -> str:
-    # Demo nên dùng sha256 cho đơn giản. Làm thật thì dùng bcrypt/argon2.
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+PBKDF2_ITERATIONS = 600_000
+
+
+class Account(BaseModel):
+    role: Literal["admin", "viewer"]
+    salt: str = Field(pattern=r"^[0-9a-f]{32}$")
+    password_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    iterations: int = Field(ge=PBKDF2_ITERATIONS, le=10_000_000)
 
 
 class Settings(BaseSettings):
@@ -36,12 +40,7 @@ def get_settings() -> Settings:
 
 settings = get_settings()
 
-# 2 loại tài khoản: admin được sửa, viewer chỉ được xem và tải về.
-# admin2 dùng để demo khóa file: 2 người cùng mở sửa 1 file.
-USERS = {
-    "admin": {"password_hash": hash_password("123"), "role": "admin"},
-    "admin2": {"password_hash": hash_password("123"), "role": "admin"},
-    "khach": {"password_hash": hash_password("123"), "role": "viewer"},
-}
+USERS_FILE = Path(__file__).resolve().parents[2] / "users.json"
+USERS = TypeAdapter(dict[str, Account]).validate_json(USERS_FILE.read_bytes())
 
 TRASH_DIR = ".trash"

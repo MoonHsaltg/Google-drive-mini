@@ -53,12 +53,11 @@ def test_khong_dua_thu_muc_vao_chinh_no(admin):
 
 def test_khoa_file_khi_2_nguoi_cung_sua(admin):
     from fastapi.testclient import TestClient
-    from app.core.auth import USERS, hash_password
     from app.main import app
 
-    USERS["admin2"] = {"password_hash": hash_password("123"), "role": "admin"}
     other = TestClient(app)
-    other.post("/api/login", json={"username": "admin2", "password": "123"})
+    login = other.post("/api/login", json={"username": "admin2", "password": "123"})
+    assert login.status_code == 200
 
     r = admin.post("/api/lock", json={"path": "docs/a.txt"})
     assert r.json()["data"]["content"] == "hello"
