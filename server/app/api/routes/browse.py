@@ -4,6 +4,7 @@
 import os
 import pwd
 import stat
+import unicodedata
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +14,25 @@ from app.core.config import TRASH_DIR
 from app.core.responses import ok
 from app.core.security import must_exist, root_dir, safe_path, to_rel
 from app.services import locks
+
+# Sắp xếp tên theo bảng chữ cái tiếng Việt
+def vietnamese_sort_key(text):
+    alphabet = "aăâbcdđeêghiklmnoôơpqrstuưvxy"
+    tones = {"\u0301": 1, "\u0300": 2, "\u0309": 3, "\u0303": 4, "\u0323": 5}
+    text = unicodedata.normalize("NFD", str(text).casefold())
+    result, i = [], 0
+
+    while i < len(text):
+        char, i = text[i], i + 1
+        marks = []
+        while i < len(text) and unicodedata.combining(text[i]):
+            marks.append(text[i])
+            i += 1
+
+        base = next((a for a in alphabet if unicodedata.normalize("NFD", a)[0] == char and tuple(sorted(unicodedata.normalize("NFD", a)[1:])) == tuple(sorted(m for m in marks if m not in tones))), None)
+        result.append((alphabet.index(base), tones.get(next((m for m in marks if m in tones), ""), 0)) if base else (len(alphabet), ord(char), 0))
+
+    return tuple(result)
 
 router = APIRouter(prefix="/api", tags=["browse"])
 
@@ -51,9 +71,9 @@ def list_dir(path: str = "", sort: str = "name", order: str = "asc",
             except FileNotFoundError:  # file vừa bị người khác xóa
                 continue
 
-    key = (lambda x: x["name"].lower()) if sort == "name" else (lambda x: x[sort])
+    key = (lambda x: vietnamese_sort_key(x["name"])) if sort == "name" else (lambda x: x[sort])
     items.sort(key=key, reverse=(order == "desc"))
-    items.sort(key=lambda x: not x["is_dir"])  # thư mục luôn lên đầu
+    items.sort(key=lambda x: not x["is_dir"]) # thư mục luôn lên đầu
 
     return ok({"path": to_rel(folder), "items": items})
 

@@ -5,7 +5,8 @@
 // App.registerAction({...}) -> nút tự hiện trên thanh công cụ và menu chuột phải.
 
 const App = {
-  state: { view: "drive", path: "", items: [], selected: new Set(), sort: "name", order: "asc", query: "" },
+  // NOTE: layout quản lý kiểu hiển thị danh sách hoặc lưới
+  state: { view: "drive", layout: "list", path: "", items: [], selected: new Set(), sort: "name", order: "asc", query: "" },
   actions: [],
   started: false,
   lastClicked: null,
@@ -22,10 +23,25 @@ const App = {
 
   bind() {
     $$(".nav button").forEach(b => b.addEventListener("click", () => this.switchView(b.dataset.view)));
+    // NOTE: Chuyển đổi chế độ hiển thị danh sách/lưới
+    $("#list-view-btn").addEventListener("click", () => this.setLayout("list"));
+    $("#grid-view-btn").addEventListener("click", () => this.setLayout("grid"));
     $("#refresh-btn").addEventListener("click", () => this.refresh());
     $("#info-btn").addEventListener("click", () => this.toggleDetail());
     $("#search-form").addEventListener("submit", e => { e.preventDefault(); this.search($("#search-input").value); });
     $("#search-input").addEventListener("input", e => { if (!e.target.value && this.state.view === "search") this.go(this.state.path); });
+    $("#clear-search").addEventListener("click", () => {
+        $("#search-input").value = "";
+        $("#clear-search").classList.add("hidden");
+        this.search("");
+    });
+    $("#search-input").addEventListener("input", e => {
+        $("#clear-search").classList.toggle("hidden", !e.target.value.trim());
+    });
+
+    $("#file-type-filter").addEventListener("change", () => {
+      this.renderList();
+  });
 
     const list = $("#list");
     list.addEventListener("click", e => this.onClick(e));
@@ -119,29 +135,50 @@ const App = {
     return `<th data-sort="${key}" class="${cls}">${label} ${arrow}</th>`;
   },
 
+  // NOTE: Chuyển đổi giữa chế độ danh sách và lưới
+  setLayout(layout) {
+    this.state.layout = layout;
+    $("#list-view-btn").classList.toggle("active", layout === "list");
+    $("#grid-view-btn").classList.toggle("active", layout === "grid");
+    this.renderList();
+  },
+  
+  // NOTE: Hiển thị file theo dạng danh sách hoặc lưới
   renderList() {
-    const { items, view } = this.state;
+    const { items, view, layout = "list" } = this.state;
     const list = $("#list");
-    if (!items.length) {
-      list.innerHTML = `<div class="empty">${view === "search" ? "Không tìm thấy kết quả nào"
-        : "Thư mục trống." + (Auth.isAdmin() ? " Kéo thả file vào đây để tải lên." : "")}</div>`;
-      this.renderToolbar();
-      return;
+    const type = $("#file-type-filter").value;
+    const extensions = {
+      image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"],
+      document: ["pdf", "doc", "docx", "txt", "rtf", "odt", "xls", "xlsx", "ppt", "pptx", "csv"],
+      code: ["js", "py", "html", "css", "c", "cpp", "h", "java", "json", "xml", "sh", "sql"]
+    };
+    const filteredItems = type === "all" ? items : items.filter(it => {
+      const ext = it.name.split(".").pop().toLowerCase();
+      return !it.is_dir && extensions[type]?.includes(ext);
+    });
+    list.classList.toggle("grid-view", layout === "grid");
+    if (!filteredItems.length) {
+      list.innerHTML = `<div class="empty">${view === "search" ? "Không tìm thấy kết quả nào" : "Thư mục trống." + (Auth.isAdmin() ? " Kéo thả file vào đây để tải lên." : "")}</div>`;
+      return this.renderToolbar(filteredItems.length);
     }
-    const isSearch = view === "search";
+
+    const search = view === "search";
     list.innerHTML = `<table><thead><tr>
       ${this.header("name", "Tên")}
-      ${isSearch ? `<th class="nosort hide-sm">Vị trí</th>` : ""}
+      ${search ? '<th class="nosort hide-sm">Vị trí</th>' : ""}
       ${this.header("mtime", "Sửa đổi lần cuối", "hide-sm")}
       ${this.header("size", "Kích thước")}
-      </tr></thead><tbody>
-      ${items.map((it, i) => `<tr class="row ${this.state.selected.has(it.path) ? "sel" : ""}" data-i="${i}">
+   </tr></thead><tbody>
+      ${filteredItems.map((it, i) => `
+        <tr class="row ${this.state.selected.has(it.path) ? "sel" : ""}" data-i="${it}">
         <td class="name"><div class="nm">${this.icon(it)}<span class="n">${UI.esc(it.name)}</span></div></td>
-        ${isSearch ? `<td class="hide-sm muted">${UI.esc(it.path.split("/").slice(0, -1).join("/") || "Drive của tôi")}</td>` : ""}
+        ${search ? `<td class="hide-sm muted">${UI.esc(it.path.split("/").slice(0, -1).join("/") || "Drive của tôi")}</td>` : ""}
         <td class="hide-sm muted">${UI.time(it.mtime)}</td>
-        <td class="muted">${it.is_dir ? "—" : UI.size(it.size)}</td></tr>`).join("")}
-      </tbody></table>`;
-    this.renderToolbar();
+        <td class="muted">${it.is_dir ? "—" : UI.size(it.size)}</td>
+      </tr>`).join("")}
+    </tbody></table>`;
+    this.renderToolbar(filteredItems.length);
   },
 
   itemOf(row) { return this.state.items[+row.dataset.i]; },
@@ -181,12 +218,12 @@ const App = {
     return this.actions.filter(a => (!a.admin || Auth.isAdmin()) && a.when(sel));
   },
 
-  renderToolbar() {
+  renderToolbar(count = this.state.items.length) {
     const tb = $("#toolbar");
     if (this.state.view === "trash" || this.state.view === "logs") return;
     const sel = this.selectedItems();
     if (!sel.length) {
-      tb.innerHTML = `<span class="count">${this.state.items.length} mục</span>`;
+      tb.innerHTML = `<span class="count">${count} mục</span>`;
       return;
     }
     tb.innerHTML = `<span class="count">Đã chọn ${sel.length}</span>` +
@@ -241,20 +278,30 @@ const App = {
   async loadTree() {
     try {
       const root = await API.get("/api/tree", { depth: 5 });
-      const rows = [];
       const walk = (node, level) => {
-        rows.push(`<button data-p="${UI.esc(node.path)}" style="padding-left:${10 + level * 14}px" title="${UI.esc(node.name)}">${UI.esc(node.name)}</button>`);
-        node.children.forEach(c => walk(c, level + 1));
-      };
-      root.children.forEach(c => walk(c, 0));
-      $("#tree").innerHTML = rows.join("") || `<span class="muted small" style="padding:0 14px">Chưa có thư mục</span>`;
-      $$("#tree button").forEach(b => b.onclick = () => this.go(b.dataset.p));
+        const children = node.children || [];
+        return `<div class="tree-node">
+          <div class="tree-row" style="padding-left:${10 + level * 14}px">
+            <button class="tree-toggle" ${children.length ? "" : "disabled"}>${children.length ? "▸" : ""}</button>
+            <button class="tree-item" data-p="${UI.esc(node.path)}">${UI.esc(node.name)}</button>
+          </div>
+          ${children.length ? `<div class="tree-children" hidden>${children.map(c => walk(c, level + 1)).join("")}</div>` : ""}
+        </div>`;
+    };      
+      $("#tree").innerHTML = root.children.map(c => walk(c, 0)).join("") || "Chưa có thư mục";
+      $$("#tree .tree-toggle").forEach(b => b.onclick = () => {
+        const box = b.closest(".tree-node").querySelector(":scope > .tree-children");
+        if (box) { box.hidden = !box.hidden; b.textContent = box.hidden ? "▸" : "▾"; }
+      });
+      $$("#tree .tree-item").forEach(b => b.onclick = () => this.go(b.dataset.p));
       this.renderTreeActive();
-    } catch (e) { /* cây lỗi thì bỏ qua, không chặn màn hình chính */ }
+    } catch (e) {}
   },
 
   renderTreeActive() {
-    $$("#tree button").forEach(b => b.classList.toggle("active", this.state.view === "drive" && b.dataset.p === this.state.path));
+    $$("#tree .tree-item").forEach(b =>
+      b.classList.toggle("active", this.state.view === "drive" && b.dataset.p === this.state.path)
+    );
   },
 
   // ---------- Bảng chi tiết bên phải ----------
@@ -271,6 +318,7 @@ const App = {
     const path = sel.length ? sel[0].path : this.state.path;
     try {
       const d = await API.get("/api/info", { path });
+      const isAdmin = Auth.isAdmin();
       const isImg = ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(d.ext);
       box.innerHTML = `
         <h3>${this.icon(d)}<span>${UI.esc(d.name || "Drive của tôi")}</span></h3>
@@ -282,6 +330,7 @@ const App = {
           <dt>Sửa đổi</dt><dd>${UI.fullTime(d.mtime)}</dd>
           <dt>Truy cập</dt><dd>${UI.fullTime(d.atime)}</dd>
           <dt>Quyền</dt><dd><code>${UI.esc(d.permissions)}</code></dd>
+          <dt>Quyền hạn</dt><dd>${isAdmin ? "Xem, tải xuống, tạo, sửa, xóa và quản lý tệp" : "Xem và tải xuống"}</dd>
           <dt>Chủ sở hữu</dt><dd>${UI.esc(d.owner)}</dd>
           <dt>Inode</dt><dd>${d.inode}</dd>
           ${d.locked_by ? `<dt>Đang sửa</dt><dd style="color:var(--danger)">${UI.esc(d.locked_by)}</dd>` : ""}

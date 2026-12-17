@@ -168,7 +168,7 @@ const Logs = {
     const rows = await API.get("/api/logs", { limit: 300 });
     $("#toolbar").innerHTML = `<span class="count">${rows.length} hoạt động gần nhất</span>`;
     if (!rows.length) { $("#list").innerHTML = `<div class="empty">Chưa có hoạt động nào</div>`; return; }
-    $("#list").innerHTML = `<table><thead><tr>
+    $("#list").innerHTML = `<table class="logs-table"><thead><tr>
       <th class="nosort">Thời gian</th><th class="nosort">Người dùng</th><th class="nosort">Thao tác</th>
       <th class="nosort">Đối tượng</th><th class="nosort hide-sm">Kết quả</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${UI.esc(r.time)}</td><td>${UI.esc(r.user)}</td>

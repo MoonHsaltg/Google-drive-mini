@@ -32,6 +32,13 @@
     <div class="brand"><span class="logo"></span>Nhóm 1 Drive</div>
     <form id="search-form" class="search">
       <input id="search-input" type="search" placeholder="Tìm trong Drive">
+      <select id="file-type-filter">
+        <option value="all">Tất cả loại file</option>
+        <option value="image">Ảnh</option>
+        <option value="document">Tài liệu</option>
+        <option value="code">Code</option>
+      </select>
+      <button id="clear-search" type="button" title="Xóa tìm kiếm" class="hidden">×</button>
     </form>
     <div class="user">
       <span id="user-name"></span>
@@ -61,8 +68,12 @@
 
   <main class="main" id="main">
     <div class="pathbar">
+      <button id="sidebar-toggle" class="btn ghost" title="Thu gọn / Mở rộng sidebar">☰</button>
       <nav id="breadcrumb" class="breadcrumb"></nav>
       <div class="view-tools">
+        <!-- NOTE: Chuyển đổi giữa chế độ xem danh sách và lưới -->
+        <button id="list-view-btn" class="btn ghost active" title="Xem dạng danh sách">☰</button>
+        <button id="grid-view-btn" class="btn ghost" title="Xem dạng lưới">▦</button>
         <button id="refresh-btn" class="btn ghost" title="Tải lại">Tải lại</button>
         <button id="info-btn" class="btn ghost" title="Thông tin">Chi tiết</button>
       </div>
@@ -88,5 +99,11 @@
 <div id="toast" class="toast"></div>
 <input id="file-input" type="file" multiple hidden>
 <input id="folder-input" type="file" webkitdirectory multiple hidden>
+<script>
+const app = document.querySelector("#app");
+document.querySelector("#sidebar-toggle").onclick = () => {
+  app.classList.toggle("sidebar-collapsed");
+};
+</script>
 </body>
 </html>
