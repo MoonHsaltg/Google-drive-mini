@@ -93,6 +93,19 @@ const Transfer = {
     if (item.is_dir) UI.toast(`Đang nén "${item.name}" thành .zip...`);
   },
 
+  // NÂNG CẤP: chọn nhiều mục rồi tải chung 1 file .zip
+  downloadMany(items) {
+    const q = new URLSearchParams();
+    items.forEach(i => q.append("paths", i.path));
+    const a = document.createElement("a");
+    a.href = "/api/zip-many?" + q;
+    a.download = "";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    UI.toast(`Đang nén ${items.length} mục thành 1 file .zip...`);
+  },
+
   async preview(item) {
     const box = $("#preview-box");
     let body = `<div class="muted" style="padding:40px">Đang tải...</div>`;
@@ -134,9 +147,11 @@ const Transfer = {
       const colors = { "Ảnh": "#d93a3a", "Tài liệu": "#2f6ee8", "Video/Âm thanh": "#8e44ad", "Code": "#138a72", "Khác": "#8a94a8" };
       const segs = Object.entries(u.by_type).filter(([, v]) => v > 0)
         .map(([k, v]) => `<span title="${k}: ${UI.size(v)}" style="width:${Math.max(1, v / u.quota * 100)}%;background:${colors[k]}"></span>`).join("");
+      const pct = u.used / u.quota;
       $("#usage").innerHTML = `
         <div class="bar">${segs}</div>
-        Đã dùng <b>${UI.size(u.used)}</b> / ${UI.size(u.quota)}<br>
+        Đã dùng <b>${UI.size(u.used)}</b> / ${UI.size(u.quota)}
+        ${pct >= 0.9 ? `<span style="color:var(--danger)"> (sắp hết)</span>` : ""}<br>
         ${u.files} file · ${u.folders} thư mục<br>
         Ổ đĩa máy chủ còn trống ${UI.size(u.disk_free)}`;
     } catch { }
@@ -145,6 +160,7 @@ const Transfer = {
 
 App.registerAction({ id: "download", label: "Tải xuống", separator: true, when: s => s.length === 1 && !s[0].is_dir, run: s => Transfer.download(s[0]) });
 App.registerAction({ id: "zip", label: "Tải xuống .zip", when: s => s.length === 1 && s[0].is_dir, run: s => Transfer.download(s[0]) });
+App.registerAction({ id: "zip-many", label: "Tải xuống .zip", separator: true, when: s => s.length > 1, run: s => Transfer.downloadMany(s) });
 
 document.addEventListener("DOMContentLoaded", () => {
   $("#file-input").addEventListener("change", e => { Transfer.upload(e.target.files); e.target.value = ""; });

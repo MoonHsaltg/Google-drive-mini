@@ -28,7 +28,7 @@ Lần đầu `run.sh` tự tạo môi trường ảo và cài thư viện. Mở 
 File người dùng nằm trong `data/storage/`, nhật ký nằm ở `data/activity.log`.
 Lần đầu chạy, server tự tạo vài file mẫu.
 
-Chạy kiểm thử (31 test):
+Chạy kiểm thử:
 
 ```bash
 cd server
@@ -47,7 +47,8 @@ Tài liệu API tự sinh: <http://localhost:8000/docs>
 - Thùng rác: xóa tạm, khôi phục về đúng chỗ cũ, xóa vĩnh viễn
 - Sửa file văn bản ngay trên web, **có khóa**: người khác đang sửa thì không mở được (mã 423)
 - Tải lên nhiều file / cả thư mục / kéo thả, có thanh tiến độ
-- Tải xuống, tải thư mục dạng `.zip` (nén bằng tiến trình con)
+- Tải xuống, tải thư mục dạng `.zip`, chọn nhiều mục rồi tải chung 1 file `.zip` (nén bằng tiến trình con)
+- Hạn mức 1GB cho cả Drive: vượt thì chặn tải lên
 - Xem trước ảnh, PDF, video, âm thanh, file văn bản
 - Thanh dung lượng theo loại file, nhật ký hoạt động (chỉ admin)
 - Chặn truy cập ra ngoài thư mục gốc (`../../etc/passwd` bị chặn 403)
