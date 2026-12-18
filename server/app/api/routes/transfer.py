@@ -1,6 +1,7 @@
 # Phụ trách: TV4 (tải lên, tải xuống, kiểm thử)
 # Upload (nhiều file, đọc theo từng khúc để không ngốn RAM), download,
 # xem trước, nén thư mục thành .zip bằng tiến trình con, xem dung lượng.
+# Nâng cấp tháng 12: chặn upload khi vượt hạn mức, tải nhiều mục thành 1 file .zip.
 import mimetypes
 import os
 import shutil
@@ -9,7 +10,7 @@ import tempfile
 from urllib.parse import quote
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -17,8 +18,8 @@ from app.core.auth import current_user, require_admin
 from app.core.config import TRASH_DIR, settings
 from app.core.logger import log_action
 from app.core.responses import ok
-from app.core.security import (check_name, must_exist, root_dir, safe_path,
-                               to_rel, unique_name)
+from app.core.security import (check_name, must_exist, not_root, root_dir,
+                               safe_path, to_rel, unique_name)
 from app.api.routes.fileops import TEXT_EXT
 
 router = APIRouter(prefix="/api", tags=["transfer"])
@@ -28,6 +29,20 @@ PREVIEW_TEXT_LIMIT = 200 * 1024
 INLINE_TYPES = ("image/", "video/", "audio/", "application/pdf")
 
 
+def used_bytes() -> int:
+    """Tổng dung lượng file trong Drive, không tính thùng rác.
+    Dùng chung cho kiểm tra hạn mức khi upload và cho /api/usage."""
+    total = 0
+    for folder, dirs, names in os.walk(root_dir()):
+        dirs[:] = [d for d in dirs if d != TRASH_DIR]
+        for n in names:
+            try:
+                total += os.stat(os.path.join(folder, n)).st_size
+            except FileNotFoundError:  # file vừa bị người khác xóa
+                continue
+    return total
+
+
 @router.post("/upload")
 async def upload(path: str = Form(""), files: list[UploadFile] = File(...),
                  user: dict = Depends(require_admin)):
@@ -35,6 +50,8 @@ async def upload(path: str = Form(""), files: list[UploadFile] = File(...),
     if not folder.is_dir():
         raise HTTPException(400, "Thư mục đích không hợp lệ")
     limit = settings.max_upload_mb * 1024 * 1024
+    quota = settings.quota_mb * 1024 * 1024
+    used = used_bytes()  # đã dùng bao nhiêu trước khi tải lên
 
     saved = []
     for up in files:
@@ -48,11 +65,16 @@ async def upload(path: str = Form(""), files: list[UploadFile] = File(...),
                     written += len(chunk)
                     if written > limit:
                         raise HTTPException(413, f"'{name}' vượt quá {settings.max_upload_mb}MB")
+                    if used + written > quota:  # NÂNG CẤP: hạn mức của cả Drive
+                        raise HTTPException(
+                            413, f"Không đủ dung lượng cho '{name}': Drive đã dùng gần hết "
+                                 f"hạn mức {settings.quota_mb}MB")
                     out.write(chunk)
             os.rename(part, target)  # ghi xong hết mới đổi tên -> không ai thấy file dở
         finally:
             if part.exists():
                 part.unlink()
+        used += written
         log_action(user["username"], "upload", to_rel(target))
         saved.append({"path": to_rel(target), "size": written})
     return ok({"files": saved})
@@ -97,36 +119,49 @@ def preview(path: str, user: dict = Depends(current_user)):
     return ok({"kind": "none"})
 
 
+def make_zip(items: list[str], name: str, user: dict):
+    """Nén các mục (đường dẫn tính từ thư mục gốc) thành 1 file .zip bằng TIẾN TRÌNH CON.
+    subprocess.run() làm đúng 3 bước học ở chương 3:
+    fork() tạo tiến trình con -> exec() chạy chương trình zip -> waitpid() chờ xong."""
+    if not shutil.which("zip"):
+        raise HTTPException(500, "Máy chủ chưa cài zip, chạy: sudo apt install zip")
+    tmpdir = tempfile.mkdtemp(prefix="nhom1zip_")
+    zip_path = Path(tmpdir) / f"{name}.zip"
+    # Thêm "./" phía trước để file tên bắt đầu bằng "-" không bị zip hiểu nhầm là tùy chọn
+    args = ["./" + item for item in items]
+    result = subprocess.run(
+        ["zip", "-r", "-q", str(zip_path), *args, "-x", f"*{TRASH_DIR}*"],
+        cwd=root_dir(), capture_output=True, timeout=120,
+    )
+    if result.returncode != 0:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        raise HTTPException(500, "Nén thất bại: " + result.stderr.decode(errors="replace"))
+    log_action(user["username"], "zip", ", ".join(items) or "/")
+    # Gửi xong thì xóa thư mục tạm, không để rác trên server
+    return FileResponse(zip_path, filename=f"{name}.zip",
+                        background=BackgroundTask(shutil.rmtree, tmpdir, True))
+
+
 @router.get("/zip")
 def zip_folder(path: str, user: dict = Depends(current_user)):
-    """Nén thư mục bằng lệnh `zip` chạy trong TIẾN TRÌNH CON.
-    subprocess.run() bên trong làm đúng 3 bước học ở chương 3:
-    fork() tạo tiến trình con -> exec() chạy chương trình zip -> waitpid() chờ xong."""
+    """Tải một thư mục về dạng .zip."""
     folder = must_exist(safe_path(path))
     if not folder.is_dir():
         raise HTTPException(400, "Chỉ nén được thư mục")
-    is_root = folder == root_dir()
-    name = "Drive" if is_root else folder.name
-    tmpdir = tempfile.mkdtemp(prefix="nhom1zip_")
-    zip_path = Path(tmpdir) / f"{name}.zip"
-    # Nén thư mục gốc thì đứng trong nó và nén "."; còn lại thì đứng ở thư mục cha
-    workdir, target = (folder, ".") if is_root else (folder.parent, folder.name)
+    if folder == root_dir():
+        return make_zip([""], "Drive", user)  # "./" = nén cả Drive
+    return make_zip([to_rel(folder)], folder.name, user)
 
-    if shutil.which("zip"):
-        result = subprocess.run(
-            ["zip", "-r", "-q", str(zip_path), target, "-x", f"*{TRASH_DIR}*"],
-            cwd=workdir, capture_output=True, timeout=120,
-        )
-        if result.returncode != 0:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-            raise HTTPException(500, "Nén thất bại: " + result.stderr.decode(errors="replace"))
-    else:  # máy không cài zip thì dùng thư viện Python
-        shutil.make_archive(str(zip_path.with_suffix("")), "zip",
-                            root_dir=workdir, base_dir=target)
 
-    log_action(user["username"], "zip", to_rel(folder) or "/")
-    return FileResponse(zip_path, filename=f"{name}.zip",
-                        background=BackgroundTask(shutil.rmtree, tmpdir, True))
+@router.get("/zip-many")
+def zip_many(paths: list[str] = Query(...), user: dict = Depends(current_user)):
+    """NÂNG CẤP: chọn nhiều file/thư mục rồi tải về chung 1 file .zip."""
+    items = []
+    for p in paths:
+        item = to_rel(not_root(must_exist(safe_path(p))))  # kiểm tra từng đường dẫn
+        if item not in items:                               # bỏ mục chọn trùng
+            items.append(item)
+    return make_zip(items, f"Nhom1Drive-{len(items)}-muc", user)
 
 
 CATEGORIES = {

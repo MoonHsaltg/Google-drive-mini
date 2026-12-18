@@ -31,6 +31,7 @@ Riêng `download`, `raw`, `zip` trả về file.
 | GET | `/api/raw` | `path` (hiển thị trong trình duyệt) | đăng nhập | TV4 |
 | GET | `/api/preview` | `path` | đăng nhập | TV4 |
 | GET | `/api/zip` | `path` (thư mục) | đăng nhập | TV4 |
+| GET | `/api/zip-many` | `paths` lặp lại, vd. `?paths=a.txt&paths=Anh` (tối đa 200 mục) | đăng nhập | TV4 |
 | GET | `/api/usage` | | đăng nhập | TV4 |
 
 ## Mã lỗi hay gặp
@@ -42,5 +43,5 @@ Riêng `download`, `raw`, `zip` trả về file.
 | 403 | Không có quyền | Khách bấm xóa, đường dẫn `../../etc` |
 | 404 | Không tìm thấy | File đã bị người khác xóa |
 | 409 | Trùng tên | Tạo thư mục đã có |
-| 413 | File quá lớn | Upload vượt 50MB |
+| 413 | File quá lớn | Upload vượt 50MB một file, hoặc vượt hạn mức 1GB của cả Drive |
 | 423 | Đang bị khóa | Người khác đang sửa file |
