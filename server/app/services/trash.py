@@ -67,9 +67,39 @@ def move_to_trash(path: Path, username: str) -> dict:
     return entry
 
 
+def _purge_expired_locked(items: list[dict], days: int = 30) -> tuple[list[dict], int]:
+    """Lọc bỏ mục quá hạn (chỉ gọi khi đã giữ _index_lock)."""
+    cutoff = time.time() - days * 86400
+    kept: list[dict] = []
+    expired: list[dict] = []
+    for e in items:
+        if e["deleted_at"] < cutoff:
+            expired.append(e)
+        else:
+            kept.append(e)
+    if not expired:
+        return items, 0
+    for e in expired:
+        p = _trash_dir() / e["id"]
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+    _save(kept)
+    return kept, len(expired)
+
+
+def purge_expired(days: int = 30) -> int:
+    """Xóa vĩnh viễn các mục trong thùng rác quá `days` ngày."""
+    with _index_lock:
+        _, removed = _purge_expired_locked(_load(), days=days)
+    return removed
+
+
 def list_trash() -> list[dict]:
     with _index_lock:
-        return sorted(_load(), key=lambda e: e["deleted_at"], reverse=True)
+        items, _ = _purge_expired_locked(_load())
+        return sorted(items, key=lambda e: e["deleted_at"], reverse=True)
 
 
 def restore(item_id: str) -> str:
