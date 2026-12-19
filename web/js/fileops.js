@@ -171,3 +171,163 @@ document.addEventListener("DOMContentLoaded", () => {
     else $("#folder-input").click();
   }));
 });
+
+// ---------- Nâng cấp 1: Kéo thả file/thư mục vào thư mục trong bảng để di chuyển ----------
+
+document.addEventListener("DOMContentLoaded", () => {
+  const list = $("#list");
+  if (!list) return;
+
+  let dragPaths = null;
+  let overRow = null;
+  let dragGhost = null;
+
+  const clearGhost = () => {
+    if (dragGhost) {
+      dragGhost.remove();
+      dragGhost = null;
+    }
+  };
+
+  const createDragGhost = (leadItem, count) => {
+    clearGhost();
+
+    const wrap = document.createElement("div");
+    wrap.style.cssText =
+      "position:fixed;top:-9999px;left:-9999px;z-index:9999;pointer-events:none;padding:6px 10px 6px 0;";
+
+    // Nếu kéo nhiều mục -> thêm lớp thẻ phía sau tạo hiệu ứng xếp chồng
+    if (count > 1) {
+      const back = document.createElement("div");
+      back.style.cssText =
+        "position:absolute;top:11px;left:5px;right:5px;bottom:1px;background:#eef3fd;border:1px solid #c2d7fa;border-radius:8px;";
+      wrap.appendChild(back);
+    }
+
+    // Thẻ chính hiển thị icon + tên mục
+    const card = document.createElement("div");
+    card.style.cssText =
+      "position:relative;display:inline-flex;align-items:center;gap:8px;max-width:260px;padding:8px 14px;background:#fff;border:1px solid #dadce0;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,0.15);font:500 13px/1.3 system-ui,-apple-system,sans-serif;color:#202124;";
+    card.innerHTML =
+      App.icon(leadItem) +
+      `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${UI.esc(leadItem.name)}</span>`;
+    wrap.appendChild(card);
+
+    // Nếu kéo nhiều mục -> gắn huy hiệu số lượng ở góc trên phải
+    if (count > 1) {
+      const badge = document.createElement("span");
+      badge.textContent = String(count);
+      badge.style.cssText =
+        "position:absolute;top:0;right:2px;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#1a73e8;color:#fff;font:600 11px/20px system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,0.2);";
+      wrap.appendChild(badge);
+    }
+
+    document.body.appendChild(wrap);
+    dragGhost = wrap;
+    return wrap;
+  };
+
+  const clearHighlight = (row) => {
+    if (!row) return;
+    row.style.outline = "";
+    row.style.backgroundColor = "";
+    if (overRow === row) overRow = null;
+  };
+
+  const setHighlight = (row) => {
+    if (overRow && overRow !== row) clearHighlight(overRow);
+    row.style.outline = "2px solid #1a73e8";
+    row.style.backgroundColor = "rgba(26, 115, 232, 0.08)";
+    overRow = row;
+  };
+
+  const syncDraggable = () => {
+    const canDrag = Auth.isAdmin() && App.state.view === "drive";
+    $$("tr.row", list).forEach((row) => {
+      row.draggable = canDrag;
+    });
+  };
+
+  // Tự động gắn lại draggable="true" mỗi khi browse.js vẽ lại bảng #list
+  new MutationObserver(syncDraggable).observe(list, { childList: true, subtree: true });
+  syncDraggable();
+
+  const canDropTo = (row) => {
+    if (!dragPaths || !row || !Auth.isAdmin() || App.state.view !== "drive") return null;
+    const target = App.itemOf(row);
+    if (!target || !target.is_dir) return null;
+    if (dragPaths.includes(target.path)) return null;
+    if (dragPaths.some((p) => target.path.startsWith(p + "/"))) return null;
+    return target;
+  };
+
+  list.addEventListener("dragstart", (e) => {
+    if (!Auth.isAdmin() || App.state.view !== "drive") return;
+    const row = e.target.closest("tr.row");
+    if (!row) return;
+
+    const item = App.itemOf(row);
+    if (!item) return;
+
+    const selected = App.state.selected.has(item.path) ? App.selectedItems() : [item];
+    dragPaths = selected.map((it) => it.path);
+
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", JSON.stringify(dragPaths));
+
+    // Hiển thị thẻ tên gọn (có xếp chồng + số lượng nếu kéo nhiều mục)
+    const ghost = createDragGhost(item, dragPaths.length);
+    e.dataTransfer.setDragImage(ghost, 20, 20);
+  });
+
+  list.addEventListener("dragover", (e) => {
+    if (!dragPaths) return;
+    const row = e.target.closest("tr.row");
+    const target = canDropTo(row);
+    if (!target) {
+      clearHighlight(overRow);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    setHighlight(row);
+  });
+
+  list.addEventListener("dragleave", (e) => {
+    if (!dragPaths) return;
+    const row = e.target.closest("tr.row");
+    if (row && !row.contains(e.relatedTarget)) {
+      clearHighlight(row);
+    }
+  });
+
+  list.addEventListener("drop", async (e) => {
+    if (!dragPaths) return;
+    const row = e.target.closest("tr.row");
+    const target = canDropTo(row);
+    const paths = dragPaths;
+
+    clearHighlight(overRow);
+    clearGhost();
+    dragPaths = null;
+
+    if (!target) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    try {
+      await API.post("/api/move", { paths, dest: target.path });
+      UI.toast(`Đã di chuyển ${paths.length} mục vào "${target.name}"`);
+      App.refresh();
+    } catch (err) {
+      UI.error(err);
+    }
+  });
+
+  list.addEventListener("dragend", () => {
+    dragPaths = null;
+    clearHighlight(overRow);
+    clearGhost();
+  });
+});
