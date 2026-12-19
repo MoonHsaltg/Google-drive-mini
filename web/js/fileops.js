@@ -56,13 +56,48 @@ const Fileops = {
       });
   },
 
+  askConflict(message) {
+    return UI._open(`
+      <h3>Trùng tên ở thư mục đích</h3>
+      <p>${UI.esc(message)}</p>
+      <div class="actions">
+        <button type="button" class="btn" data-x>Hủy</button>
+        <button type="button" class="btn" data-keep>Giữ cả hai</button>
+        <button type="button" class="btn danger" data-replace>Thay thế</button>
+      </div>`,
+      (box, close) => {
+        $("[data-x]", box).onclick = () => close(null);
+        $("[data-keep]", box).onclick = () => close("keep");
+        $("[data-replace]", box).onclick = () => close("replace");
+        $("[data-keep]", box).focus();
+      });
+  },
+
+  async runCopyOrMove(action, paths, dest) {
+    try {
+      await API.post("/api/" + action, { paths, dest, on_conflict: "ask" });
+      return true;
+    } catch (err) {
+      if (err.status !== 409) throw err;
+      const choice = await this.askConflict(err.message);
+      if (!choice) return false;
+      await API.post("/api/" + action, { paths, dest, on_conflict: choice });
+      return true;
+    }
+  },
+
   async copyOrMove(items, action) {
     const label = action === "copy" ? "Sao chép" : "Di chuyển";
     const dest = await this.pickFolder(`${label} ${items.length} mục tới...`, label);
     if (dest === null) return;
-    await API.post("/api/" + action, { paths: items.map(i => i.path), dest });
-    UI.toast(`Đã ${label.toLowerCase()} tới "${dest || "Drive của tôi"}"`);
-    App.refresh();
+    try {
+      const done = await this.runCopyOrMove(action, items.map(i => i.path), dest);
+      if (!done) return;
+      UI.toast(`Đã ${label.toLowerCase()} tới "${dest || "Drive của tôi"}"`);
+      App.refresh();
+    } catch (err) {
+      UI.error(err);
+    }
   },
 
   // ---------- Thùng rác ----------
@@ -317,9 +352,11 @@ document.addEventListener("DOMContentLoaded", () => {
     e.stopPropagation();
 
     try {
-      await API.post("/api/move", { paths, dest: target.path });
-      UI.toast(`Đã di chuyển ${paths.length} mục vào "${target.name}"`);
-      App.refresh();
+      const done = await Fileops.runCopyOrMove("move", paths, target.path);
+      if (done) {
+        UI.toast(`Đã di chuyển ${paths.length} mục vào "${target.name}"`);
+        App.refresh();
+      }
     } catch (err) {
       UI.error(err);
     }

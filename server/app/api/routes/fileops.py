@@ -6,6 +6,7 @@ import fcntl
 import os
 import shutil
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -41,6 +42,7 @@ class PathsBody(BaseModel):
 class CopyMoveBody(BaseModel):
     paths: list[str]
     dest: str        # thư mục đích
+    on_conflict: Literal["keep", "replace", "ask"] = "keep"
 
 
 class TrashIdBody(BaseModel):
@@ -126,17 +128,38 @@ def _copy_or_move(body: CopyMoveBody, user: dict, action: str):
     if not dest.is_dir():
         raise HTTPException(400, "Đích phải là thư mục")
     sources = [not_root(must_exist(safe_path(p))) for p in body.paths]
+
+    conflicts = []
     for s in sources:
         _check_dest(s, dest)
         if action == "move":
             locks.check_free(to_rel(s), user["username"])
+        if s.parent != dest:
+            candidate = dest / s.name
+            if candidate.exists():
+                if body.on_conflict == "ask":
+                    conflicts.append(s.name)
+                elif body.on_conflict == "replace":
+                    locks.check_free(to_rel(candidate), user["username"])
+
+    if conflicts:
+        raise HTTPException(409, f"Đã tồn tại ở đích: {', '.join(conflicts)}")
 
     results = []
     for s in sources:
         if action == "move" and s.parent == dest:
             results.append(to_rel(s))  # di chuyển vào chỗ cũ thì thôi
             continue
-        target = unique_name(dest, s.name, s.is_dir())
+        if body.on_conflict == "replace" and s.parent != dest:
+            target = dest / s.name
+            if target.exists():
+                if target.is_dir():
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+        else:
+            target = unique_name(dest, s.name, s.is_dir())
+
         if action == "copy":
             if s.is_dir():
                 shutil.copytree(s, target)

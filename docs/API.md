@@ -21,8 +21,8 @@ Riêng `download`, `raw`, `zip` trả về file.
 | GET | `/api/trash` | | đăng nhập | TV3 |
 | POST | `/api/trash/restore` | `{id}` | admin | TV3 |
 | POST | `/api/trash/delete` | `{id}` hoặc `{}` để dọn sạch | admin | TV3 |
-| POST | `/api/copy` | `{paths, dest}` | admin | TV3 |
-| POST | `/api/move` | `{paths, dest}` | admin | TV3 |
+| POST | `/api/copy` | `{paths, dest, on_conflict?}` (`keep\|replace\|ask`) | admin | TV3 |
+| POST | `/api/move` | `{paths, dest, on_conflict?}` (`keep\|replace\|ask`) | admin | TV3 |
 | POST | `/api/lock` | `{path}` (lấy khóa + đọc nội dung) | admin | TV3 |
 | POST | `/api/save` | `{path, content}` (phải đang giữ khóa) | admin | TV3 |
 | POST | `/api/unlock` | `{path}` | admin | TV3 |
