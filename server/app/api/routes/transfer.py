@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from urllib.parse import quote
 from pathlib import Path
 
@@ -27,6 +28,11 @@ router = APIRouter(prefix="/api", tags=["transfer"])
 CHUNK = 1024 * 1024  # mỗi lần đọc 1MB
 PREVIEW_TEXT_LIMIT = 200 * 1024
 INLINE_TYPES = ("image/", "video/", "audio/", "application/pdf")
+MAX_ZIP_ITEMS = 200  # /api/zip-many: tối đa 200 mục một lần
+
+# Mutex cho upload: kiểm tra hạn mức rồi ghi file là một ĐOẠN GĂNG (critical section).
+# Không khóa thì 2 lượt upload cùng lúc đều thấy "còn chỗ" rồi cùng ghi -> vượt hạn mức.
+upload_lock = threading.Lock()
 
 
 def used_bytes() -> int:
@@ -44,39 +50,42 @@ def used_bytes() -> int:
 
 
 @router.post("/upload")
-async def upload(path: str = Form(""), files: list[UploadFile] = File(...),
-                 user: dict = Depends(require_admin)):
+def upload(path: str = Form(""), files: list[UploadFile] = File(...),
+           user: dict = Depends(require_admin)):
+    # Hàm thường (def, không async): FastAPI cho mỗi request chạy trong 1 luồng riêng,
+    # nên dùng được threading.Lock để các luồng upload xếp hàng qua đoạn găng.
     folder = must_exist(safe_path(path))
     if not folder.is_dir():
         raise HTTPException(400, "Thư mục đích không hợp lệ")
     limit = settings.max_upload_mb * 1024 * 1024
     quota = settings.quota_mb * 1024 * 1024
-    used = used_bytes()  # đã dùng bao nhiêu trước khi tải lên
 
     saved = []
-    for up in files:
-        name = check_name(Path(up.filename or "").name)
-        target = unique_name(folder, name)
-        part = target.with_name(target.name + ".part")  # ghi ra file tạm trước
-        written = 0
-        try:
-            with open(part, "wb") as out:
-                while chunk := await up.read(CHUNK):
-                    written += len(chunk)
-                    if written > limit:
-                        raise HTTPException(413, f"'{name}' vượt quá {settings.max_upload_mb}MB")
-                    if used + written > quota:  # NÂNG CẤP: hạn mức của cả Drive
-                        raise HTTPException(
-                            413, f"Không đủ dung lượng cho '{name}': Drive đã dùng gần hết "
-                                 f"hạn mức {settings.quota_mb}MB")
-                    out.write(chunk)
-            os.rename(part, target)  # ghi xong hết mới đổi tên -> không ai thấy file dở
-        finally:
-            if part.exists():
-                part.unlink()
-        used += written
-        log_action(user["username"], "upload", to_rel(target))
-        saved.append({"path": to_rel(target), "size": written})
+    with upload_lock:  # mỗi lúc chỉ 1 lượt upload được tính dung lượng và ghi file
+        used = used_bytes()  # đã dùng bao nhiêu trước khi tải lên
+        for up in files:
+            name = check_name(Path(up.filename or "").name)
+            target = unique_name(folder, name)
+            part = target.with_name(target.name + ".part")  # ghi ra file tạm trước
+            written = 0
+            try:
+                with open(part, "wb") as out:
+                    while chunk := up.file.read(CHUNK):
+                        written += len(chunk)
+                        if written > limit:
+                            raise HTTPException(413, f"'{name}' vượt quá {settings.max_upload_mb}MB")
+                        if used + written > quota:  # NÂNG CẤP: hạn mức của cả Drive
+                            raise HTTPException(
+                                413, f"Không đủ dung lượng cho '{name}': Drive đã dùng gần hết "
+                                     f"hạn mức {settings.quota_mb}MB")
+                        out.write(chunk)
+                os.rename(part, target)  # ghi xong hết mới đổi tên -> không ai thấy file dở
+            finally:
+                if part.exists():
+                    part.unlink()
+            used += written
+            log_action(user["username"], "upload", to_rel(target))
+            saved.append({"path": to_rel(target), "size": written})
     return ok({"files": saved})
 
 
@@ -156,6 +165,8 @@ def zip_folder(path: str, user: dict = Depends(current_user)):
 @router.get("/zip-many")
 def zip_many(paths: list[str] = Query(...), user: dict = Depends(current_user)):
     """NÂNG CẤP: chọn nhiều file/thư mục rồi tải về chung 1 file .zip."""
+    if len(paths) > MAX_ZIP_ITEMS:
+        raise HTTPException(400, f"Chỉ tải tối đa {MAX_ZIP_ITEMS} mục một lần")
     items = []
     for p in paths:
         item = to_rel(not_root(must_exist(safe_path(p))))  # kiểm tra từng đường dẫn

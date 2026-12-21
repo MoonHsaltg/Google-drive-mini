@@ -117,3 +117,52 @@ def test_zip_many_chan_duong_dan_ngoai_va_thung_rac(admin):
 def test_zip_many_khach_duoc_tai_va_thieu_tham_so(guest):
     assert guest.get("/api/zip-many", params={"paths": "b.md"}).status_code == 200
     assert guest.get("/api/zip-many").status_code == 422
+
+
+# ---------- Sửa theo góp ý review (PR #1) ----------
+
+def test_hai_luot_upload_cung_luc_khong_vuot_han_muc(monkeypatch):
+    """Hai người cùng tải lên một lúc: hạn mức 3MB, mỗi file 2MB.
+    Chỉ được lưu 1 file, file còn lại phải bị chặn 413."""
+    import threading
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    import time
+    from app.api.routes import transfer
+
+    monkeypatch.setattr(settings, "quota_mb", 3)
+    # Tính dung lượng xong thì chờ 0.3 giây, để luồng kia kịp chen vào giữa
+    # (giống 2 người bấm tải lên đúng cùng lúc)
+    tinh_that = transfer.used_bytes
+
+    def tinh_cham():
+        kq = tinh_that()
+        time.sleep(0.3)
+        return kq
+    monkeypatch.setattr(transfer, "used_bytes", tinh_cham)
+    data = b"x" * (2 * 1024 * 1024)
+    codes = []
+
+    def tai_len(ten):
+        c = TestClient(app)
+        c.post("/api/login", json={"username": "admin", "password": "123"})
+        r = c.post("/api/upload", data={"path": ""},
+                   files=[("files", (ten, data, "application/octet-stream"))])
+        codes.append(r.status_code)
+
+    luong = [threading.Thread(target=tai_len, args=(f"file{i}.bin",)) for i in (1, 2)]
+    for t in luong:
+        t.start()
+    for t in luong:
+        t.join()
+
+    assert sorted(codes) == [200, 413]
+    saved = [p.name for p in root_dir().iterdir() if p.name.startswith("file")]
+    assert len(saved) == 1
+
+
+def test_zip_many_toi_da_200_muc(admin):
+    r = admin.get("/api/zip-many", params=[("paths", "b.md")] * 201)
+    assert r.status_code == 400
+    assert "200" in r.json()["error"]
