@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     root_dir: str = "../data/storage"
     log_file: str = "../data/activity.log"
     max_upload_mb: int = 50
-    quota_mb: int = 1024     # hạn mức hiển thị trên thanh dung lượng
+    quota_mb: int = 1024     # hạn mức cả Drive: hiển thị trên thanh dung lượng và chặn upload
     session_minutes: int = 120
     lock_minutes: int = 5
 
